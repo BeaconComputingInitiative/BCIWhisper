@@ -1,16 +1,18 @@
 #!/usr/bin/env bun
 // BEACON COMPUTING INITIATIVE
 // Developer Seal: CJB-DEV-2026
-// Payload SHA-256 (all bytes after this header): 23b2eb9109994238d4c6ee8b9b346ba26dddad66acec1b6145dec6da7106bdf1
+// Payload SHA-256 (all bytes after this header): 641164159de8b22eaa44eae29356f6f97eda226020d574219fb54b06efc95082
 import { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const PROTOCOL = "bci-broadcast-v1";
 // Configured public label, not a verified machine or network identifier.
 const broadcasterName = (Bun.env.BCI_BROADCASTER_NAME || "Chance's computer BCI").trim().slice(0, 100) || "BCIWhisper publisher";
+const androidName = (Bun.env.BCI_ANDROID_BROADCASTER_NAME || "Chance's Android BCI").trim().slice(0, 100) || "BCIWhisper Android";
+const androidPublisherId = "bciwhisper-android";
 
 const host = Bun.env.BCI_HOST || "127.0.0.1";
 const port = Number.parseInt(Bun.env.BCI_PORT || "8766", 10);
@@ -77,6 +79,9 @@ let streamLive = false;
 let captionText = "";
 let captionSequence = 0;
 let captionUpdated = 0;
+let lastAndroidSequence = -1;
+let androidWindowStart = 0;
+let androidWindowCount = 0;
 let captionSession: string | null = null;
 let captionEntries: {sequence:number; updated:number; text:string}[] = [];
 function pruneCaptions(now = Date.now()) {
@@ -276,7 +281,7 @@ const server = Bun.serve<WSData>({
         stream: {
           id: streamId,
           live: streamLive && !!publisher,
-          broadcasterName: streamLive && publisher?.data.hello ? broadcasterName : null,
+          broadcasterName: streamLive && publisher?.data.hello ? (publisher.data.publisherId === androidPublisherId ? androidName : broadcasterName) : null,
           captionSession: streamLive && publisher ? captionSession : null,
           listeners: listeners.size,
           publisherInputCodec,
@@ -423,6 +428,7 @@ const server = Bun.serve<WSData>({
       if (publisher && publisher !== ws) { ws.close(1008, "publisher_already_connected"); return; }
       publisher = ws;
       captionSession = crypto.randomUUID(); captionEntries = [];
+      lastAndroidSequence = -1; androidWindowStart = 0; androidWindowCount = 0;
       captionText = ""; captionSequence = 0; captionUpdated = 0;
       publisherInputCodec = null;
       streamLive = false;
@@ -447,6 +453,27 @@ const server = Bun.serve<WSData>({
         }
 
         if (!body || typeof body !== "object") { ws.close(1003, "invalid_json"); return; }
+        // Native Android sends final transcript segments; desktop sends captions.
+        // Accept if and only if the current authenticated Android publisher completed hello.
+        if (body.type === "transcript") {
+          const now = Date.now();
+          if (publisher === ws && ws.data.hello && ws.data.publisherId === androidPublisherId &&
+              body.final === true && Number.isSafeInteger(body.sequence) && body.sequence >= 0 &&
+              body.sequence > lastAndroidSequence && typeof body.text === "string" &&
+              body.text.length <= 1000 && body.text.trim()) {
+            if (now - androidWindowStart >= 1000) { androidWindowStart = now; androidWindowCount = 0; }
+            if (androidWindowCount < 12) {
+              androidWindowCount++;
+              lastAndroidSequence = body.sequence;
+              captionText = body.text.trim();
+              captionSequence++;
+              captionUpdated = now;
+              captionEntries.push({sequence:captionSequence, updated:captionUpdated, text:captionText});
+              pruneCaptions(now);
+            }
+          }
+          return;
+        }
         if (body.type === "caption") {
           // Accept if and only if the authenticated current publisher completed hello.
           if (publisher === ws && ws.data.hello && typeof body.text === "string" && body.text.length <= 1000 && Date.now() - captionUpdated >= 500) {

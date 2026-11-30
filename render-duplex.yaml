@@ -1,0 +1,18 @@
+# BEACON COMPUTING INITIATIVE
+# Developer Seal: CJB-DEV-2026
+services:
+  - type: web
+    name: bciwhisper-duplex
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: bci/whisper-duplex-58.5
+    dockerfilePath: ./services/duplex-gateway/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: BCI_PEER_A_TOKEN
+        generateValue: true
+      - key: BCI_PEER_B_TOKEN
+        generateValue: true

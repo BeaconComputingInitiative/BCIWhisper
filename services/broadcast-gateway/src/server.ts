@@ -1,11 +1,16 @@
 #!/usr/bin/env bun
+// BEACON COMPUTING INITIATIVE
+// Developer Seal: CJB-DEV-2026
+// Payload SHA-256 (all bytes after this header): 23b2eb9109994238d4c6ee8b9b346ba26dddad66acec1b6145dec6da7106bdf1
 import { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const PROTOCOL = "bci-broadcast-v1";
+// Configured public label, not a verified machine or network identifier.
+const broadcasterName = (Bun.env.BCI_BROADCASTER_NAME || "Chance's computer BCI").trim().slice(0, 100) || "BCIWhisper publisher";
 
 const host = Bun.env.BCI_HOST || "127.0.0.1";
 const port = Number.parseInt(Bun.env.BCI_PORT || "8766", 10);
@@ -69,6 +74,16 @@ type WSData = {
 const started = Date.now();
 let publisher: ServerWebSocket<WSData> | null = null;
 let streamLive = false;
+let captionText = "";
+let captionSequence = 0;
+let captionUpdated = 0;
+let captionSession: string | null = null;
+let captionEntries: {sequence:number; updated:number; text:string}[] = [];
+function pruneCaptions(now = Date.now()) {
+  captionEntries = captionEntries.filter(row => now - row.updated <= 90000).slice(-24);
+  if (now - captionUpdated > 90000) captionText = "";
+}
+setInterval(() => pruneCaptions(), 1000);
 let bytesReceived = 0;
 let chunksReceived = 0;
 let publisherInputCodec: PublisherCodec | null = null;
@@ -174,6 +189,7 @@ function startPcmTranscoder(
         if (done) break;
         if (!value || !value.byteLength) continue;
 
+        if (transcoder !== proc || !publisher) break;
         streamLive = true;
         pushBuffer(value);
         fanout(value);
@@ -213,22 +229,28 @@ function startPcmTranscoder(
 }
 
 const playerHtml = `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>BCI StreamPlayer</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BCI StreamPlayer | Live Console</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05070a;color:#dce8ee;font-family:system-ui}
-main{width:min(720px,90vw);padding:28px;border:1px solid #30363d;border-radius:16px;background:#0c1117}
-h1{color:#45d7e8}.brand{color:#8f2746;font-weight:700}audio{width:100%}
-</style></head>
-<body><main><div class="brand">BEACON COMPUTING INITIATIVE</div>
-<h1>BCI STREAMPLAYER</h1>
-<p id="s">Checking stream…</p>
-<audio controls src="/live/${streamId}"></audio>
+:root{color-scheme:dark;--cyan:#6df4ed;--pink:#ee789d;--muted:#a1b2bf;--line:#253844;--bg:#080e15}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0,#321427 0,transparent 44%),radial-gradient(ellipse at 90% 15%,#10353b 0,transparent 39%),#060a10;color:#e6f0f4;font:15px system-ui,sans-serif;min-height:100vh}main{max-width:1180px;margin:auto;padding:clamp(16px,4vw,48px)}.mono,.eyebrow,.badge,.stamp{font-family:ui-monospace,SFMono-Regular,monospace;letter-spacing:.09em}.eyebrow{font-size:.72rem;color:var(--pink);font-weight:700}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:20px}.brandmark{display:inline-grid;place-items:center;width:38px;height:38px;border:1px solid var(--cyan);color:var(--cyan);border-radius:10px;margin-right:12px;font-weight:bold;box-shadow:0 0 20px #6df4ed26}.brand{display:flex;align-items:center}h1{font-size:clamp(1.9rem,5vw,3.4rem);line-height:1;margin:12px 0;font-weight:750;letter-spacing:-.055em}h2{font-size:1rem;margin:0;letter-spacing:.08em}.muted{color:var(--muted);font-size:.84rem}.badge{display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #425460;border-radius:99px;color:var(--muted);font-size:.74rem;white-space:nowrap}.dot{height:9px;width:9px;border-radius:50%;background:currentColor}.live .badge,.badge.live{color:var(--cyan);border-color:#32776d;background:#0c2c2b}.badge.live .dot{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 7px #6df4ed25}}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:16px;margin-top:24px}.panel{min-width:0;background:linear-gradient(150deg,#101b25,#0a1018);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 18px 50px #0004}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.device{font-size:clamp(1.45rem,4vw,2.25rem);font-weight:700;letter-spacing:-.04em;overflow-wrap:anywhere;margin:18px 0 6px}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:20px 0}.metric{background:#080f16;border:1px solid #24323e;border-radius:10px;padding:12px}.metric strong{display:block;font-size:1.15rem;color:var(--cyan);margin-top:7px}.metric span{font-size:.68rem;color:var(--muted);letter-spacing:.08em}.signal{height:38px;display:flex;gap:5px;align-items:center;justify-content:center;background:#080e15;border-radius:8px;margin:14px 0}.signal i{width:5px;height:var(--h);background:#32434b;border-radius:4px}.signal.playing i{background:var(--cyan);animation:signal 1.2s ease-in-out infinite alternate;animation-delay:var(--d)}@keyframes signal{to{transform:scaleY(.35);opacity:.5}}audio{width:100%;margin:8px 0 14px}button{border:1px solid #40616a;background:#12262e;color:var(--cyan);border-radius:8px;padding:10px 14px;font:600 .85rem system-ui;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.feed{height:clamp(270px,49vh,510px);overflow-y:auto;overscroll-behavior:contain;margin:20px 0 10px;border:1px solid #24323e;border-radius:12px;background:#070e15;scrollbar-color:#43616c #080e15}.entry{padding:15px 17px;border-bottom:1px solid #1f303b;display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:start}.entry:last-child{border-left:3px solid var(--cyan);background:#102226}.stamp{font-size:.72rem;color:var(--cyan);margin-top:5px}.entry p{margin:0;font-size:clamp(1rem,2vw,1.23rem);line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}.empty{padding:26px;color:var(--muted);line-height:1.6}.footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}.accent{color:var(--cyan)}@media(max-width:760px){.grid{grid-template-columns:1fr}.entry{grid-template-columns:1fr;gap:4px}header{align-items:flex-start}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important}}
+.header-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}.site-link{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border:1px solid #78435b;border-radius:9px;background:#311626;color:#f8b4cb;font-size:.8rem;font-weight:700;text-decoration:none;white-space:nowrap}.site-link:hover{border-color:var(--pink);background:#482039;color:#fff}.site-link:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}@media(max-width:540px){header{flex-wrap:wrap}.header-actions{justify-content:flex-start}}</style></head><body><main>
+<header><div class="brand"><span class="brandmark" aria-hidden="true">BCI</span><div><div class="eyebrow">BEACON COMPUTING INITIATIVE</div><div class="muted">AUDIO INTELLIGENCE / BROADCAST SYSTEM</div></div></div><div class="header-actions"><a class="site-link" href="https://beaconcomputinginitiative.com/" target="_blank" rel="noopener noreferrer">Explore BCI <span aria-hidden="true">↗</span></a><span class="badge" id="status"><span class="dot"></span><span id="status-text">CONNECTING</span></span></div></header>
+<div style="margin-top:26px"><div class="eyebrow">CHANNEL 01 / STREAM CONSOLE</div><h1>StreamPlayer<span class="accent">.</span></h1><div class="muted">Live audio &amp; neural transcription</div></div>
+<div class="grid"><section class="panel" aria-labelledby="source-title"><div class="eyebrow" id="source-title">01 / BROADCAST SOURCE</div><div class="device" id="device">Waiting for source</div><div id="source-info" class="muted">Connecting to gateway…</div>
+<div class="metrics"><div class="metric"><span>LISTENERS</span><strong id="listeners">—</strong></div><div class="metric"><span>FORMAT</span><strong id="format">—</strong></div><div class="metric"><span>SAMPLE RATE</span><strong id="rate">—</strong></div><div class="metric"><span>BITRATE</span><strong id="bitrate">—</strong></div></div><h2>LIVE AUDIO</h2><div id="signal" class="signal" aria-hidden="true"><i style="--h:10px;--d:0s"></i><i style="--h:20px;--d:.3s"></i><i style="--h:30px;--d:.6s"></i><i style="--h:17px;--d:.2s"></i><i style="--h:34px;--d:.7s"></i><i style="--h:23px;--d:.4s"></i><i style="--h:13px;--d:.1s"></i></div><div class="muted" id="audio-state">Playback idle · decorative signal</div><audio id="audio" controls preload="none" src="/live/${streamId}"></audio><button id="reload" disabled>Reconnect audio</button></section>
+<section class="panel" aria-labelledby="caption-title"><div class="row"><div><div class="eyebrow">02 / NEURAL TEXT STREAM</div><h2 id="caption-title" style="margin-top:8px">LIVE CAPTION FEED</h2></div><span class="badge" id="caption-status">WAITING</span></div><div class="feed" id="feed" role="log" aria-live="polite" aria-relevant="additions" tabindex="0" aria-label="Rolling live captions"><div class="empty">Waiting for shared captions from the broadcaster.</div></div><div class="row"><span class="muted" id="feed-info">No recent captions</span><button id="follow" aria-pressed="true">Auto-follow: ON</button></div><p class="muted">Recent captions only. Time labels indicate gateway receipt, not exact audio timing. Transcription can be delayed or inaccurate.</p></section></div>
+<footer class="footer muted"><span class="mono">DEVELOPER SEAL / CJB-DEV-2026</span><span>Passive audio &amp; caption receiver · No remote microphone control</span></footer></main>
 <script>
-async function tick(){try{const r=await fetch('/api/v1/status',{cache:'no-store'});const j=await r.json();
-document.getElementById('s').textContent=j.stream.live?'LIVE · '+j.stream.listeners+' listener(s)':'OFFLINE';}catch{}}
-tick();setInterval(tick,2000);
-</script></main></body></html>`;
+const el=id=>document.getElementById(id);let session=null,shown=new Map(),following=true;
+const feed=el('feed'),audio=el('audio');
+function clearFeed(message){shown.clear();feed.replaceChildren();const p=document.createElement('div');p.className='empty';p.textContent=message;feed.append(p);el('feed-info').textContent='No recent captions';}
+function setCaptionStatus(value){el('caption-status').textContent=value;el('caption-status').classList.toggle('live',value==='RECEIVING');}
+function reset(message,state){session=null;el('status-text').textContent=state;el('status').classList.remove('live');el('device').textContent='No active broadcaster';el('source-info').textContent=message;for(const id of ['listeners','format','rate','bitrate'])el(id).textContent='—';el('reload').disabled=true;clearFeed(message);setCaptionStatus(state);}
+function render(rows){const valid=rows.filter(r=>Number.isSafeInteger(r.sequence)&&Number.isFinite(r.updated)&&typeof r.text==='string'&&r.text.trim()).slice(-24);const keys=new Set(valid.map(r=>r.sequence));for(const [key,node] of shown){if(!keys.has(key)){node.remove();shown.delete(key);}}if(!valid.length){if(shown.size===0&&(!feed.firstChild||!feed.firstChild.classList.contains('empty')))clearFeed('Waiting for recent shared speech.');el('feed-info').textContent='No recent captions';return;}const empty=feed.querySelector('.empty');if(empty)empty.remove();let added=false;for(const r of valid){if(shown.has(r.sequence))continue;const item=document.createElement('div');item.className='entry';const time=document.createElement('time');time.className='stamp';time.dateTime=new Date(r.updated).toISOString();time.textContent=new Date(r.updated).toLocaleTimeString([], {hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});const p=document.createElement('p');p.textContent=r.text;item.append(time,p);feed.append(item);shown.set(r.sequence,item);added=true;}el('feed-info').textContent=valid.length+' recent segment(s) · rolling 90 s';if(added&&following)feed.scrollTop=feed.scrollHeight;}
+el('follow').addEventListener('click',()=>{following=!following;el('follow').textContent='Auto-follow: '+(following?'ON':'OFF');el('follow').setAttribute('aria-pressed',String(following));if(following)feed.scrollTop=feed.scrollHeight;});
+function playback(on){el('signal').classList.toggle('playing',on);el('audio-state').textContent=on?'Playing · decorative signal':'Playback idle · decorative signal';}audio.addEventListener('playing',()=>playback(true));for(const event of ['pause','waiting','ended','error','stalled'])audio.addEventListener(event,()=>playback(false));el('reload').addEventListener('click',()=>{audio.load();audio.play().catch(()=>{el('audio-state').textContent='Playback could not start. Use the audio controls to retry.';});});
+async function json(path){const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json();}
+async function tick(){try{const j=await json('/api/v1/status'),s=j.stream;if(!s||!s.live){reset('Waiting for an active broadcast.','OFFLINE');return;}if(session!==s.captionSession){session=s.captionSession;clearFeed('Waiting for recent shared speech.');}el('status-text').textContent='LIVE';el('status').classList.add('live');el('device').textContent=s.broadcasterName||'BCIWhisper publisher';el('source-info').textContent='Authenticated broadcast · configured source label';el('listeners').textContent=s.listeners;el('format').textContent=String(s.codec).toUpperCase();el('rate').textContent=s.sampleRate+' Hz';el('bitrate').textContent=s.bitrateKbps+' kbps';el('reload').disabled=false;try{const c=await json('/api/v1/captions');if(!c.live||c.session!==session||!Array.isArray(c.entries)){clearFeed('Waiting for matching broadcast captions.');setCaptionStatus('WAITING');return;}render(c.entries);setCaptionStatus(c.entries.length?'RECEIVING':'WAITING');}catch{clearFeed('Caption service unavailable. Audio can continue.');setCaptionStatus('UNAVAILABLE');}}catch{reset('Gateway connection interrupted. Retrying…','RECONNECTING');}finally{setTimeout(tick,1000);}}tick();
+</script></body></html>`;
 
 const server = Bun.serve<WSData>({
   hostname: host,
@@ -253,19 +275,29 @@ const server = Bun.serve<WSData>({
         version: VERSION,
         stream: {
           id: streamId,
-          live: streamLive,
+          live: streamLive && !!publisher,
+          broadcasterName: streamLive && publisher?.data.hello ? broadcasterName : null,
+          captionSession: streamLive && publisher ? captionSession : null,
           listeners: listeners.size,
           publisherInputCodec,
           ...metadata,
         },
         playerUrl: `${publicBase.replace(/\/$/, "")}/player`,
-      });
+      }, {headers:{"Cache-Control":"no-store"}});
+    }
+
+    if (u.pathname === "/api/v1/captions" && req.method === "GET") {
+      const live = streamLive && !!publisher && !!publisher.data.hello;
+      const fresh = live && Date.now() - captionUpdated <= 20000;
+      pruneCaptions();
+      return Response.json({live, text: fresh ? captionText : "", sequence: captionSequence, updated: fresh ? captionUpdated : 0, session: live ? captionSession : null, entries: live ? captionEntries : []}, {headers:{"Cache-Control":"no-store"}});
     }
 
     if (u.pathname === "/player") {
       return new Response(playerHtml, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
         },
       });
     }
@@ -388,7 +420,10 @@ const server = Bun.serve<WSData>({
     maxPayloadLength: 1024 * 1024,
 
     open(ws) {
+      if (publisher && publisher !== ws) { ws.close(1008, "publisher_already_connected"); return; }
       publisher = ws;
+      captionSession = crypto.randomUUID(); captionEntries = [];
+      captionText = ""; captionSequence = 0; captionUpdated = 0;
       publisherInputCodec = null;
       streamLive = false;
       buffer.length = 0;
@@ -400,6 +435,7 @@ const server = Bun.serve<WSData>({
     },
 
     message(ws, message) {
+      if (publisher !== ws) return;
       if (typeof message === "string") {
         let body: any;
 
@@ -410,11 +446,26 @@ const server = Bun.serve<WSData>({
           return;
         }
 
+        if (!body || typeof body !== "object") { ws.close(1003, "invalid_json"); return; }
+        if (body.type === "caption") {
+          // Accept if and only if the authenticated current publisher completed hello.
+          if (publisher === ws && ws.data.hello && typeof body.text === "string" && body.text.length <= 1000 && Date.now() - captionUpdated >= 500) {
+            captionText = body.text.trim();
+            captionSequence += 1;
+            captionUpdated = Date.now();
+            if (captionText) {
+              captionEntries.push({sequence:captionSequence, updated:captionUpdated, text:captionText});
+              pruneCaptions(captionUpdated);
+            }
+          }
+          return;
+        }
         if (body.type === "heartbeat") {
           return;
         }
 
         if (body.type === "hello") {
+          if (ws.data.hello) { ws.close(1008, "duplicate_hello"); return; }
           const codec = String(
             body.codec || ""
           ).toLowerCase() as PublisherCodec;
@@ -564,12 +615,13 @@ const server = Bun.serve<WSData>({
     },
 
     close(ws, code, reason) {
-      if (publisher === ws) {
-        publisher = null;
-      }
+      if (publisher !== ws) return;
+      publisher = null;
 
       publisherInputCodec = null;
       streamLive = false;
+      captionSession = null; captionEntries = [];
+      captionText = ""; captionSequence = 0; captionUpdated = 0;
       stopTranscoder();
 
       for (const [, listener] of listeners) {

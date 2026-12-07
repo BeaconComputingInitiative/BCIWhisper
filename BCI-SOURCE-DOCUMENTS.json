@@ -6,9 +6,9 @@
   "schema": "bci.source-document-manifest.v1",
   "project_number": "P0002",
   "document_number": "D000005",
-  "revision": 1,
+  "revision": 2,
   "date": "2026-12-06",
-  "developer_seal": "CJB-DEV-2026-12-06-P0002-D000005-R0001",
+  "developer_seal": "CJB-DEV-2026-12-06-P0002-D000005-R0002",
   "repository": "BeaconComputingInitiative/BCIWhisper",
   "snapshot_commit": "18f918389363e6f7a93e61cb5bba4b5430cad57a",
   "scope": "Existing Markdown, text, reStructuredText, AsciiDoc, PDF, Word and OpenDocument source documents. BCI numbering/control files are excluded.",
@@ -37,7 +37,7 @@
   ],
   "coverage": {
     "documents_hashed": 23,
-    "unresolved_original_creation_dates": 22,
+    "unresolved_original_creation_dates": 23,
     "alignment_counts": {
       "NO_DOCUMENT_REFERENCE_IN_AVAILABLE_LOG": 4,
       "REFERENCED_WITHOUT_VERIFIABLE_TIMESTAMP": 15,
@@ -841,8 +841,8 @@
         "created": "2013-12-23T23:15:00Z",
         "modified": "2013-12-23T23:15:00Z"
       },
-      "source_original_created_at": "2013-12-23T23:15:00Z",
-      "source_original_created_at_basis": "embedded_document_property",
+      "source_original_created_at": null,
+      "source_original_created_at_basis": "NOT_ESTABLISHED",
       "declared_source_metadata": [],
       "git_history": {
         "most_recent_change": {
@@ -865,6 +865,11 @@
         "status": "DEVELOPER_OR_HISTORY_LOG_SOURCE",
         "references": [],
         "note": "This log is preserved and hashed as source evidence; its entries are checked against available Git history where referenced by other documents."
+      },
+      "embedded_date_review": {
+        "embedded_created_at": "2013-12-23T23:15:00Z",
+        "status": "TEMPLATE_DEFAULT_SUSPECTED",
+        "note": "Preserved verbatim as an embedded property; not promoted to actual original creation time without independent evidence."
       }
     },
     {

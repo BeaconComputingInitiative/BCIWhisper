@@ -1,0 +1,26 @@
+{
+  "header": "BEACON COMPUTING INITIATIVE",
+  "lead_developer": "Chance Joaquin Boone",
+  "developer_initials": "CJB",
+  "date": "2026-12-06",
+  "timezone": "America/Los_Angeles",
+  "project_number": "P0002",
+  "document_number": "D000001",
+  "revision": 1,
+  "developer_seal": "CJB-DEV-2026-12-06-P0002-D000001-R0001",
+  "schema": "bci.project-identity.v1",
+  "project_name": "BCIWhisper",
+  "repository": "BeaconComputingInitiative/BCIWhisper",
+  "repository_id": "1423573862",
+  "project_key": "github:1423573862",
+  "default_branch": "master",
+  "document_control": {
+    "seal_format": "CJB-DEV-YYYY-MM-DD-P####-D######-R####",
+    "pilot_until": "2026-12-31",
+    "standard_from": "2027-01-01",
+    "date_source": "Current America/Los_Angeles date at issue or revision",
+    "preserve_historical_seals": true,
+    "same_project_number_for_local_and_remote": true,
+    "new_documents_require_registry_allocation": true
+  }
+}
